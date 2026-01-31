@@ -53,10 +53,11 @@ async function getTokenCount(address: string): Promise<number> {
  * @param address Ethereum wallet address
  * @returns Number of NFTs owned
  */
-async function getNftCount(address: string): Promise<number> {
-  const nfts = await alchemyClient.nft.getNftsForOwner(address);
-  return nfts.totalCount;
-}
+// Commented out for now - can cause API issues with certain addresses
+// async function getNftCount(address: string): Promise<number> {
+//   const nfts = await alchemyClient.nft.getNftsForOwner(address);
+//   return nfts.totalCount;
+// }
 
 /**
  * Fetches first and last transaction dates for a wallet
@@ -118,12 +119,13 @@ async function getTransactionDates(
 export async function fetchWalletData(address: string): Promise<RawWalletData> {
   try {
     // Fetch all data in parallel for performance
-    const [balance, txCount, tokenCount, nftCount, { firstTxDate, lastTxDate }] =
+    // Note: NFT fetching is commented out for now
+    const [balance, txCount, tokenCount, { firstTxDate, lastTxDate }] =
       await Promise.all([
         getBalance(address),
         getTransactionCount(address),
         getTokenCount(address),
-        getNftCount(address),
+        // getNftCount(address), // Commented out - can cause API issues
         getTransactionDates(address),
       ]);
 
@@ -132,7 +134,7 @@ export async function fetchWalletData(address: string): Promise<RawWalletData> {
       balance,
       txCount,
       tokenCount,
-      nftCount,
+      nftCount: 0, // Temporarily set to 0
       firstTxDate,
       lastTxDate,
     };

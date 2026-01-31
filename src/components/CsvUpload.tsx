@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useRef } from 'react';
 import Papa from 'papaparse';
 import { Button } from './ui/button';
 import { Card, CardContent } from './ui/card';
@@ -19,6 +19,7 @@ export function CsvUpload({ onAddressesExtracted }: CsvUploadProps) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [addressCount, setAddressCount] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const parseCSV = useCallback((file: File) => {
     setError(null);
@@ -118,6 +119,10 @@ export function CsvUpload({ onAddressesExtracted }: CsvUploadProps) {
     setError(null);
   }, []);
 
+  const handleUploadClick = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
+
   return (
     <Card>
       <CardContent className="p-6">
@@ -142,19 +147,18 @@ export function CsvUpload({ onAddressesExtracted }: CsvUploadProps) {
               </p>
 
               <div className="flex gap-3 justify-center">
-                <label className="cursor-pointer">
-                  <Button>
-                    Upload CSV
-                  </Button>
-                  <input
-                    type="file"
-                    accept=".csv"
-                    onChange={handleFileInput}
-                    className="hidden"
-                  />
-                </label>
+                <Button type="button" onClick={handleUploadClick}>
+                  Upload CSV
+                </Button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv"
+                  onChange={handleFileInput}
+                  className="hidden"
+                />
 
-                <Button variant="outline" onClick={handleLoadSample}>
+                <Button type="button" variant="outline" onClick={handleLoadSample}>
                   Try Sample Data
                 </Button>
               </div>
