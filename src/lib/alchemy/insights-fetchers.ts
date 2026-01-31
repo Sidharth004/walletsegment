@@ -77,9 +77,14 @@ export async function fetchTokenHoldings(
   address: string,
   limit: number = 5
 ): Promise<TokenHolding[]> {
+  console.log(`[fetchTokenHoldings] Starting for address: ${address}`);
+  const startTime = Date.now();
+
   try {
     // Step 1: Get all token balances from Alchemy
+    console.log(`[fetchTokenHoldings] Fetching token balances from Alchemy...`);
     const balances = await alchemyClient.core.getTokenBalances(address);
+    console.log(`[fetchTokenHoldings] Found ${balances.tokenBalances.length} total tokens`);
 
     // Step 2: Filter out zero balances
     const nonZeroBalances = balances.tokenBalances.filter(
@@ -87,6 +92,7 @@ export async function fetchTokenHoldings(
         token.tokenBalance !==
         '0x0000000000000000000000000000000000000000000000000000000000000000'
     );
+    console.log(`[fetchTokenHoldings] ${nonZeroBalances.length} tokens with non-zero balances`);
 
     // Step 3: Fetch metadata and calculate values for each token
     const tokenHoldings: TokenHolding[] = [];
@@ -148,9 +154,13 @@ export async function fetchTokenHoldings(
       .sort((a, b) => b.valueUsd - a.valueUsd)
       .slice(0, limit);
 
+    const elapsed = Date.now() - startTime;
+    console.log(`[fetchTokenHoldings] Completed in ${elapsed}ms. Returning ${topHoldings.length} tokens`);
+
     return topHoldings;
   } catch (error) {
-    console.error(`Error fetching token holdings for ${address}:`, error);
+    const elapsed = Date.now() - startTime;
+    console.error(`[fetchTokenHoldings] Error after ${elapsed}ms for ${address}:`, error);
     return [];
   }
 }
@@ -170,8 +180,12 @@ export async function fetchProtocolInteractions(
   address: string,
   maxTransactions: number = 100
 ): Promise<ProtocolInteraction[]> {
+  console.log(`[fetchProtocolInteractions] Starting for address: ${address}`);
+  const startTime = Date.now();
+
   try {
     // Step 1: Fetch recent transactions (sent from wallet)
+    console.log(`[fetchProtocolInteractions] Fetching last ${maxTransactions} transactions...`);
     const transfers = await alchemyClient.core.getAssetTransfers({
       fromAddress: address,
       category: [
@@ -184,6 +198,7 @@ export async function fetchProtocolInteractions(
       maxCount: maxTransactions,
       order: SortingOrder.DESCENDING,
     });
+    console.log(`[fetchProtocolInteractions] Found ${transfers.transfers.length} transfers`);
 
     // Step 2: Track protocol interactions
     const protocolMap = new Map<string, ProtocolInteraction>();
@@ -224,12 +239,16 @@ export async function fetchProtocolInteractions(
       (a, b) => b.interactionCount - a.interactionCount
     );
 
+    const elapsed = Date.now() - startTime;
+    console.log(`[fetchProtocolInteractions] Completed in ${elapsed}ms. Found ${protocols.length} protocols`);
+    if (protocols.length > 0) {
+      console.log(`[fetchProtocolInteractions] Top protocol: ${protocols[0].name} (${protocols[0].interactionCount} interactions)`);
+    }
+
     return protocols;
   } catch (error) {
-    console.error(
-      `Error fetching protocol interactions for ${address}:`,
-      error
-    );
+    const elapsed = Date.now() - startTime;
+    console.error(`[fetchProtocolInteractions] Error after ${elapsed}ms for ${address}:`, error);
     return [];
   }
 }
@@ -250,6 +269,8 @@ export function calculateTransactionVelocity(
   txCount: number,
   walletAge: number
 ): TransactionVelocity {
+  console.log(`[calculateTransactionVelocity] Calculating for ${txCount} transactions over ${walletAge} days`);
+
   // Handle edge case: wallet with no age
   const age = walletAge || 1; // Minimum 1 day to avoid division by zero
 
@@ -274,12 +295,16 @@ export function calculateTransactionVelocity(
     peakPeriod = 'Low Activity';
   }
 
-  return {
+  const result = {
     txPerDay: Number(txPerDay.toFixed(2)),
     txPerWeek: Number(txPerWeek.toFixed(2)),
     txPerMonth: Number(txPerMonth.toFixed(2)),
     peakPeriod,
   };
+
+  console.log(`[calculateTransactionVelocity] Result: ${result.txPerDay} tx/day, ${result.txPerWeek} tx/week - ${peakPeriod}`);
+
+  return result;
 }
 
 // =============================================================================
@@ -300,11 +325,16 @@ export async function estimateProfitLoss(
   currentBalance: number,
   currentEthPrice: number
 ): Promise<ProfitLossEstimate | null> {
+  console.log(`[estimateProfitLoss] Starting estimation. Balance: ${currentBalance} ETH, Current price: $${currentEthPrice}`);
+
   try {
     // Can't estimate without first transaction date
     if (!firstTxDate) {
+      console.log(`[estimateProfitLoss] No first transaction date available, cannot estimate`);
       return null;
     }
+
+    console.log(`[estimateProfitLoss] First transaction: ${firstTxDate.toISOString()}`);
 
     // TODO: Integrate with historical price API
     // For now, use estimated historical prices
@@ -338,7 +368,7 @@ export async function estimateProfitLoss(
     const profitLossPercent =
       initialValueUsd > 0 ? (profitLossUsd / initialValueUsd) * 100 : 0;
 
-    return {
+    const result = {
       initialValueUsd: Number(initialValueUsd.toFixed(2)),
       currentValueUsd: Number(currentValueUsd.toFixed(2)),
       profitLossUsd: Number(profitLossUsd.toFixed(2)),
@@ -347,8 +377,12 @@ export async function estimateProfitLoss(
       disclaimer:
         'Estimated based on ETH holdings only. Does not account for sold tokens or historical transactions.',
     };
+
+    console.log(`[estimateProfitLoss] Result: ${result.isProfit ? 'Profit' : 'Loss'} of $${result.profitLossUsd} (${result.profitLossPercent}%)`);
+
+    return result;
   } catch (error) {
-    console.error('Error estimating profit/loss:', error);
+    console.error('[estimateProfitLoss] Error:', error);
     return null;
   }
 }
@@ -366,19 +400,25 @@ export async function estimateProfitLoss(
 export async function resolveWalletLabel(
   address: string
 ): Promise<WalletLabel | null> {
+  console.log(`[resolveWalletLabel] Starting for address: ${address}`);
+
   try {
     // Step 1: Check known wallets database first (faster)
+    console.log(`[resolveWalletLabel] Checking known wallets database...`);
     const knownLabel = lookupWalletLabel(address);
     if (knownLabel) {
+      console.log(`[resolveWalletLabel] Found in database: "${knownLabel.label}" (${knownLabel.type})`);
       return knownLabel;
     }
 
     // Step 2: Try ENS reverse resolution
+    console.log(`[resolveWalletLabel] Not in database, trying ENS resolution...`);
     try {
       const ensName = await alchemyClient.core.lookupAddress(address);
 
       if (ensName) {
         // Found ENS name - create label
+        console.log(`[resolveWalletLabel] Found ENS name: ${ensName}`);
         return {
           label: ensName,
           type: 'Other',
@@ -389,13 +429,14 @@ export async function resolveWalletLabel(
       }
     } catch (ensError) {
       // ENS lookup failed - not an error, just no ENS name
-      console.log(`No ENS name found for ${address}`);
+      console.log(`[resolveWalletLabel] No ENS name found`);
     }
 
     // Step 3: No label found
+    console.log(`[resolveWalletLabel] No label found for address`);
     return null;
   } catch (error) {
-    console.error(`Error resolving wallet label for ${address}:`, error);
+    console.error(`[resolveWalletLabel] Error:`, error);
     return null;
   }
 }
@@ -423,7 +464,13 @@ export async function fetchWalletInsights(
   currentEthPrice: number,
   firstTxDate: Date | null
 ): Promise<WalletInsights> {
+  console.log(`\n[fetchWalletInsights] ========================================`);
+  console.log(`[fetchWalletInsights] Starting complete insights fetch for: ${address}`);
+  console.log(`[fetchWalletInsights] Parameters: ${txCount} txs, ${walletAge} days old, ${currentBalance} ETH`);
+  const startTime = Date.now();
+
   // Fetch all insights in parallel for better performance
+  console.log(`[fetchWalletInsights] Fetching all 5 insights in parallel...`);
   const [
     topTokens,
     protocols,
@@ -437,6 +484,11 @@ export async function fetchWalletInsights(
     estimateProfitLoss(firstTxDate, currentBalance, currentEthPrice),
     resolveWalletLabel(address),
   ]);
+
+  const elapsed = Date.now() - startTime;
+  console.log(`[fetchWalletInsights] All insights fetched in ${elapsed}ms`);
+  console.log(`[fetchWalletInsights] Summary: ${topTokens.length} tokens, ${protocols.length} protocols, ${label ? 'labeled' : 'no label'}`);
+  console.log(`[fetchWalletInsights] ========================================\n`);
 
   return {
     address,
