@@ -64,6 +64,19 @@ export function formatUSD(amount: number, decimals: number = 2): string {
 }
 
 /**
+ * Formats a number with commas and optional decimals
+ * @param num Number to format
+ * @param decimals Number of decimal places (default: 2)
+ * @returns Formatted string (e.g., "1,234.56")
+ */
+export function formatNumber(num: number, decimals: number = 2): string {
+  return num.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: decimals,
+  });
+}
+
+/**
  * Formats large numbers with K/M/B suffixes
  * @param num Number to format
  * @returns Formatted string (e.g., "1.2K", "3.4M")
