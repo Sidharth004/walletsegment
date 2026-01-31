@@ -20,3 +20,15 @@ export type {
   AnalysisCache,
   CohortStats,
 } from './cohort';
+
+// Wallet insights types
+export type {
+  TokenHolding,
+  ProtocolInteraction,
+  TransactionVelocity,
+  ProfitLossEstimate,
+  WalletLabel,
+  WalletInsights,
+  FetchInsightsRequest,
+  FetchInsightsResponse,
+} from './insights';

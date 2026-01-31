@@ -1,4 +1,5 @@
 import { CohortTag } from './cohort';
+import { WalletInsights } from './insights';
 
 /**
  * Complete analysis data for a single wallet address
@@ -39,6 +40,13 @@ export interface WalletAnalysis {
 
   /** Timestamp when this analysis was performed */
   analyzedAt: Date;
+
+  /**
+   * Extended wallet insights (optional)
+   * Contains detailed analytics like token holdings, protocol interactions, etc.
+   * This is loaded separately when user requests wallet details
+   */
+  insights?: WalletInsights;
 }
 
 /**
