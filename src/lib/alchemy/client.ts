@@ -34,5 +34,5 @@ export function validateAlchemyConfig(): void {
  * Gets the current Alchemy network being used
  */
 export function getAlchemyNetwork(): Network {
-  return settings.network;
+  return settings.network || Network.ETH_MAINNET;
 }
