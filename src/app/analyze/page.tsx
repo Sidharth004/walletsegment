@@ -7,8 +7,12 @@ import { CsvUpload } from '@/components/CsvUpload';
 import { AnalysisProgress } from '@/components/AnalysisProgress';
 import { CohortChart } from '@/components/CohortChart';
 import { WalletTable } from '@/components/WalletTable';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { WalletDetailsModal } from '@/components/WalletDetailsModal';
+import { AnalyticsDashboard } from '@/components/analytics/AnalyticsDashboard';
+import { ArrowLeft, RefreshCw, BarChart3 } from 'lucide-react';
 import { BatchAnalysisResponse, WalletAnalysis } from '@/types';
+import { WalletInsights, FetchInsightsResponse } from '@/types/insights';
+import { aggregateWalletAnalytics, WalletAnalytics } from '@/lib/analytics/aggregator';
 
 /**
  * Deserializes date strings from API response back to Date objects
@@ -30,10 +34,22 @@ function deserializeDates(data: BatchAnalysisResponse): BatchAnalysisResponse {
  * Complete workflow: Upload → Analyze → Results
  */
 export default function AnalyzePage() {
+  // Analysis state
   const [addresses, setAddresses] = useState<string[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [progress, setProgress] = useState({ analyzed: 0, cached: 0, errors: 0 });
   const [results, setResults] = useState<BatchAnalysisResponse | null>(null);
+
+  // Analytics state
+  const [showAnalytics, setShowAnalytics] = useState(false);
+  const [analytics, setAnalytics] = useState<WalletAnalytics | null>(null);
+
+  // Modal state for wallet insights
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedWallet, setSelectedWallet] = useState<WalletAnalysis | null>(null);
+  const [walletInsights, setWalletInsights] = useState<WalletInsights | null>(null);
+  const [isLoadingInsights, setIsLoadingInsights] = useState(false);
+  const [insightsError, setInsightsError] = useState<string | undefined>(undefined);
 
   const handleAddressesExtracted = (extractedAddresses: string[]) => {
     setAddresses(extractedAddresses);
@@ -76,6 +92,10 @@ export default function AnalyzePage() {
       });
 
       setResults(data);
+
+      // Compute analytics from results
+      const walletAnalytics = aggregateWalletAnalytics(data.results);
+      setAnalytics(walletAnalytics);
     } catch (error) {
       console.error('Analysis error:', error);
       alert('Analysis failed. Please try again or check your API key configuration.');
@@ -88,6 +108,79 @@ export default function AnalyzePage() {
     setAddresses([]);
     setResults(null);
     setProgress({ analyzed: 0, cached: 0, errors: 0 });
+  };
+
+  /**
+   * Handle "View Details" button click
+   * Opens modal and fetches wallet insights
+   */
+  const handleViewDetails = async (address: string) => {
+    console.log(`[AnalyzePage] View Details clicked for: ${address}`);
+
+    // Find the wallet in results
+    const wallet = results?.results.find((w) => w.address === address);
+    if (!wallet) {
+      console.error('[AnalyzePage] Wallet not found in results');
+      return;
+    }
+
+    // Open modal and set selected wallet
+    setSelectedWallet(wallet);
+    setIsModalOpen(true);
+    setWalletInsights(null);
+    setInsightsError(undefined);
+    setIsLoadingInsights(true);
+
+    try {
+      console.log('[AnalyzePage] Fetching insights from API...');
+
+      // Fetch insights from API
+      const response = await fetch('/api/wallet/insights', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          address: wallet.address,
+          txCount: wallet.txCount,
+          walletAge: wallet.walletAge,
+          currentBalance: wallet.nativeBalance,
+          currentEthPrice: 3000, // TODO: Get real ETH price
+          firstTxDate: wallet.firstTxDate?.toISOString() || null,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`API error: ${response.status}`);
+      }
+
+      const data: FetchInsightsResponse = await response.json();
+
+      if (!data.success || !data.insights) {
+        throw new Error(data.error || 'Failed to fetch insights');
+      }
+
+      console.log('[AnalyzePage] Insights fetched successfully');
+      setWalletInsights(data.insights);
+    } catch (error: any) {
+      console.error('[AnalyzePage] Error fetching insights:', error);
+      setInsightsError(error.message || 'Failed to load wallet insights');
+    } finally {
+      setIsLoadingInsights(false);
+    }
+  };
+
+  /**
+   * Handle modal close
+   */
+  const handleCloseModal = () => {
+    setIsModalOpen(false);
+    // Clear data after animation
+    setTimeout(() => {
+      setSelectedWallet(null);
+      setWalletInsights(null);
+      setInsightsError(undefined);
+    }, 300);
   };
 
   return (
@@ -105,10 +198,27 @@ export default function AnalyzePage() {
             <h1 className="text-2xl font-bold">Analyze Wallets</h1>
           </div>
           {results && (
-            <Button variant="outline" onClick={handleReset}>
-              <RefreshCw className="w-4 h-4 mr-2" />
-              New Analysis
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                variant={showAnalytics ? 'outline' : 'default'}
+                onClick={() => setShowAnalytics(false)}
+                size="sm"
+              >
+                Table View
+              </Button>
+              <Button
+                variant={showAnalytics ? 'default' : 'outline'}
+                onClick={() => setShowAnalytics(true)}
+                size="sm"
+              >
+                <BarChart3 className="w-4 h-4 mr-2" />
+                Analytics
+              </Button>
+              <Button variant="outline" onClick={handleReset} size="sm">
+                <RefreshCw className="w-4 h-4 mr-2" />
+                New Analysis
+              </Button>
+            </div>
           )}
         </div>
       </header>
@@ -182,44 +292,61 @@ export default function AnalyzePage() {
               </div>
             )}
 
-            {/* Results Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <CohortChart results={results.results} />
-              <div className="bg-white rounded-lg border p-6">
-                <h3 className="text-xl font-semibold mb-4">Quick Stats</h3>
-                <div className="space-y-4">
-                  <div>
-                    <p className="text-sm text-muted-foreground">Total Wallets</p>
-                    <p className="text-3xl font-bold">{results.results.length}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Average Balance</p>
-                    <p className="text-3xl font-bold">
-                      $
-                      {(
-                        results.results.reduce((sum, w) => sum + w.balance, 0) /
-                        results.results.length
-                      ).toFixed(2)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Cache Hit Rate</p>
-                    <p className="text-3xl font-bold">
-                      {results.fetched > 0
-                        ? Math.round((results.cached / (results.cached + results.fetched)) * 100)
-                        : 0}
-                      %
-                    </p>
+            {/* Conditional rendering: Analytics Dashboard or Table View */}
+            {showAnalytics && analytics ? (
+              <AnalyticsDashboard analytics={analytics} />
+            ) : (
+              <>
+                {/* Results Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <CohortChart results={results.results} />
+                  <div className="bg-white rounded-lg border p-6">
+                    <h3 className="text-xl font-semibold mb-4">Quick Stats</h3>
+                    <div className="space-y-4">
+                      <div>
+                        <p className="text-sm text-muted-foreground">Total Wallets</p>
+                        <p className="text-3xl font-bold">{results.results.length}</p>
+                      </div>
+                      <div>
+                        <p className="text-sm text-muted-foreground">Average Balance</p>
+                        <p className="text-3xl font-bold">
+                          $
+                          {(
+                            results.results.reduce((sum, w) => sum + w.balance, 0) /
+                            results.results.length
+                          ).toFixed(2)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-sm text-muted-foreground">Cache Hit Rate</p>
+                        <p className="text-3xl font-bold">
+                          {results.fetched > 0
+                            ? Math.round((results.cached / (results.cached + results.fetched)) * 100)
+                            : 0}
+                          %
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </div>
 
-            {/* Wallet Table */}
-            <WalletTable results={results.results} />
+                {/* Wallet Table */}
+                <WalletTable results={results.results} onViewDetails={handleViewDetails} />
+              </>
+            )}
           </div>
         )}
       </div>
+
+      {/* Wallet Details Modal */}
+      <WalletDetailsModal
+        isOpen={isModalOpen}
+        onClose={handleCloseModal}
+        address={selectedWallet?.address || ''}
+        insights={walletInsights}
+        isLoading={isLoadingInsights}
+        error={insightsError}
+      />
     </main>
   );
 }

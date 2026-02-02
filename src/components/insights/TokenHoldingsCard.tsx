@@ -36,8 +36,10 @@ export function TokenHoldingsCard({ tokens }: TokenHoldingsCardProps) {
     );
   }
 
-  // Calculate total value
+  // Calculate total value (only for tokens with known prices)
   const totalValue = tokens.reduce((sum, token) => sum + token.valueUsd, 0);
+  const tokensWithPrices = tokens.filter(t => t.priceUsd > 0).length;
+  const tokensWithoutPrices = tokens.length - tokensWithPrices;
 
   return (
     <Card>
@@ -47,7 +49,12 @@ export function TokenHoldingsCard({ tokens }: TokenHoldingsCardProps) {
           Top Token Holdings
         </CardTitle>
         <p className="text-sm text-muted-foreground mt-1">
-          Total Value: ${formatNumber(totalValue)}
+          Known Value: ${formatNumber(totalValue)}
+          {tokensWithoutPrices > 0 && (
+            <span className="ml-2 text-xs">
+              ({tokensWithoutPrices} token{tokensWithoutPrices !== 1 ? 's' : ''} without price data)
+            </span>
+          )}
         </p>
       </CardHeader>
       <CardContent>
@@ -100,7 +107,10 @@ export function TokenHoldingsCard({ tokens }: TokenHoldingsCardProps) {
 
         {/* Note about prices */}
         <p className="text-xs text-muted-foreground mt-4 text-center">
-          Prices may not be available for all tokens
+          Showing top {tokens.length} holdings.
+          {tokensWithoutPrices > 0 && (
+            <> Price data unavailable for {tokensWithoutPrices} token{tokensWithoutPrices !== 1 ? 's' : ''}.</>
+          )}
         </p>
       </CardContent>
     </Card>

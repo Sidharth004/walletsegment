@@ -196,11 +196,13 @@ const fetchRequest2: FetchInsightsRequest = {
 // =============================================================================
 
 const successResponse: FetchInsightsResponse = {
+  success: true,
   insights: mockWalletInsights,
   cached: true,
 };
 
 const errorResponse: FetchInsightsResponse = {
+  success: false,
   insights: null,
   cached: false,
   error: 'Failed to fetch wallet data',

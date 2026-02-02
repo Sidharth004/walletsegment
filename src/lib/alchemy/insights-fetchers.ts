@@ -26,44 +26,111 @@ import { AssetTransfersCategory, SortingOrder } from 'alchemy-sdk';
 // Feature 1: Token Holdings Breakdown
 // =============================================================================
 
+// Simple in-memory cache for token prices (to avoid hitting rate limits)
+const priceCache: Record<string, { price: number; timestamp: number }> = {};
+const PRICE_CACHE_TTL = 5 * 60 * 1000; // 5 minutes cache
+
 /**
- * Fetches token price in USD (placeholder implementation)
- * In production, integrate with CoinGecko or similar price API
+ * Fetches multiple token prices from CoinGecko API (one by one)
+ * CoinGecko free tier only allows 1 address per request
  *
- * @param contractAddress - Token contract address
- * @param symbol - Token symbol (for logging)
- * @returns Price in USD
+ * @param contractAddresses - Array of token contract addresses
+ * @param maxTokens - Maximum number of tokens to fetch (to avoid rate limits)
+ * @returns Map of address -> price in USD
  */
-async function getTokenPrice(
-  contractAddress: string,
-  symbol: string
-): Promise<number> {
-  // TODO: Integrate with real price API (CoinGecko, CoinMarketCap, etc.)
-  // For now, return estimated prices for common tokens
+async function getBatchTokenPrices(
+  contractAddresses: string[],
+  maxTokens: number = 10 // Limit to avoid rate limits
+): Promise<Record<string, number>> {
+  if (contractAddresses.length === 0) {
+    return {};
+  }
 
-  const normalizedAddress = contractAddress.toLowerCase();
+  // Normalize addresses
+  const normalizedAddresses = contractAddresses.map(addr => addr.toLowerCase());
 
-  // Common token prices (hardcoded for MVP)
-  const priceMap: Record<string, number> = {
-    // WETH - Wrapped Ether
-    '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2': 3000,
-    // USDT - Tether
-    '0xdac17f958d2ee523a2206206994597c13d831ec7': 1,
-    // USDC - USD Coin
-    '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': 1,
-    // DAI - Dai Stablecoin
-    '0x6b175474e89094c44da98b954eedeac495271d0f': 1,
-    // WBTC - Wrapped Bitcoin
-    '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599': 60000,
-    // UNI - Uniswap
-    '0x1f9840a85d5af5bf1d1762f925bdaddc4201f984': 10,
-    // LINK - Chainlink
-    '0x514910771af9ca656af840dff83e8264ecf986ca': 15,
-    // AAVE - Aave Token
-    '0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9': 100,
-  };
+  // Check which prices we need to fetch (not in cache)
+  const addressesToFetch: string[] = [];
+  const priceMap: Record<string, number> = {};
 
-  return priceMap[normalizedAddress] || 0;
+  for (const address of normalizedAddresses) {
+    const cached = priceCache[address];
+    if (cached && Date.now() - cached.timestamp < PRICE_CACHE_TTL) {
+      console.log(`[getBatchTokenPrices] Using cached price for ${address.substring(0, 10)}...`);
+      priceMap[address] = cached.price;
+    } else {
+      addressesToFetch.push(address);
+    }
+  }
+
+  // If all prices are cached, return early
+  if (addressesToFetch.length === 0) {
+    console.log(`[getBatchTokenPrices] All ${normalizedAddresses.length} prices from cache`);
+    return priceMap;
+  }
+
+  console.log(`[getBatchTokenPrices] Fetching ${Math.min(addressesToFetch.length, maxTokens)} prices from CoinGecko (${priceMap && Object.keys(priceMap).length} cached)...`);
+
+  // Limit number of tokens to fetch (to respect rate limits)
+  const tokensToFetch = addressesToFetch.slice(0, maxTokens);
+
+  // Fetch prices one by one (CoinGecko free tier limitation)
+  let fetchedCount = 0;
+  for (const address of tokensToFetch) {
+    try {
+      const url = `https://api.coingecko.com/api/v3/simple/token_price/ethereum?contract_addresses=${address}&vs_currencies=usd`;
+
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'Accept': 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        console.warn(`[getBatchTokenPrices] API error for ${address.substring(0, 10)}...: ${response.status}`);
+        priceMap[address] = 0;
+        continue;
+      }
+
+      const data = await response.json();
+      const tokenData = data[address];
+
+      if (tokenData && typeof tokenData.usd === 'number') {
+        const price = tokenData.usd;
+        priceMap[address] = price;
+
+        // Cache the price
+        priceCache[address] = {
+          price,
+          timestamp: Date.now(),
+        };
+
+        fetchedCount++;
+        console.log(`[getBatchTokenPrices] ${address.substring(0, 10)}...: $${price}`);
+      } else {
+        priceMap[address] = 0;
+        console.warn(`[getBatchTokenPrices] No price data for ${address.substring(0, 10)}...`);
+      }
+
+      // Small delay to avoid rate limiting (CoinGecko free tier: 10-30 calls/minute)
+      if (fetchedCount < tokensToFetch.length) {
+        await new Promise(resolve => setTimeout(resolve, 2000)); // 2 second delay
+      }
+    } catch (error) {
+      console.error(`[getBatchTokenPrices] Error fetching price for ${address.substring(0, 10)}...:`, error);
+      priceMap[address] = 0;
+    }
+  }
+
+  // Set remaining unfetched addresses to 0
+  for (const address of addressesToFetch.slice(maxTokens)) {
+    priceMap[address] = 0;
+  }
+
+  console.log(`[getBatchTokenPrices] Completed: ${fetchedCount} prices fetched, ${Object.keys(priceMap).length} total in map`);
+
+  return priceMap;
 }
 
 /**
@@ -71,11 +138,15 @@ async function getTokenPrice(
  *
  * @param address - Wallet address
  * @param limit - Maximum number of tokens to return (default: 5)
+ * @param currentEthBalance - Current ETH balance (to include in holdings)
+ * @param currentEthPrice - Current ETH price in USD
  * @returns Array of token holdings sorted by USD value
  */
 export async function fetchTokenHoldings(
   address: string,
-  limit: number = 5
+  limit: number = 5,
+  currentEthBalance: number = 0,
+  currentEthPrice: number = 3000
 ): Promise<TokenHolding[]> {
   console.log(`[fetchTokenHoldings] Starting for address: ${address}`);
   const startTime = Date.now();
@@ -94,8 +165,14 @@ export async function fetchTokenHoldings(
     );
     console.log(`[fetchTokenHoldings] ${nonZeroBalances.length} tokens with non-zero balances`);
 
-    // Step 3: Fetch metadata and calculate values for each token
-    const tokenHoldings: TokenHolding[] = [];
+    // Step 3: Fetch metadata for all tokens
+    console.log(`[fetchTokenHoldings] Fetching metadata for ${nonZeroBalances.length} tokens...`);
+    const tokensWithMetadata: Array<{
+      contractAddress: string;
+      balance: string;
+      metadata: any;
+      formattedBalance: number;
+    }> = [];
 
     for (const tokenBalance of nonZeroBalances) {
       try {
@@ -117,41 +194,84 @@ export async function fetchTokenHoldings(
         const formattedBalance =
           Number(balanceBigInt) / Math.pow(10, decimals);
 
-        // Get token price in USD
-        const priceUsd = await getTokenPrice(
-          tokenBalance.contractAddress,
-          metadata.symbol
-        );
-
-        // Calculate total value
-        const valueUsd = formattedBalance * priceUsd;
-
-        // Create token holding object
-        const holding: TokenHolding = {
+        tokensWithMetadata.push({
           contractAddress: tokenBalance.contractAddress,
-          name: metadata.name || 'Unknown Token',
-          symbol: metadata.symbol,
           balance: tokenBalance.tokenBalance || '0',
+          metadata,
           formattedBalance,
-          decimals,
-          priceUsd,
-          valueUsd,
-        };
-
-        tokenHoldings.push(holding);
+        });
       } catch (error) {
         console.error(
           `Error fetching metadata for token ${tokenBalance.contractAddress}:`,
           error
         );
-        // Continue with next token
         continue;
       }
     }
 
-    // Step 4: Sort by USD value (highest first) and limit to top N
+    console.log(`[fetchTokenHoldings] Successfully fetched metadata for ${tokensWithMetadata.length} tokens`);
+
+    // Step 4: Sort by balance and take top 10 to fetch prices for
+    // (We'll sort by USD value later, but need prices first)
+    const topTokensByBalance = tokensWithMetadata
+      .sort((a, b) => b.formattedBalance - a.formattedBalance)
+      .slice(0, Math.max(limit * 2, 10)); // Fetch prices for 2x limit (or at least 10)
+
+    console.log(`[fetchTokenHoldings] Fetching prices for top ${topTokensByBalance.length} tokens by balance...`);
+
+    // Step 5: Fetch prices for top tokens only (to save time and avoid rate limits)
+    const contractAddresses = topTokensByBalance.map(t => t.contractAddress);
+    const priceMap = await getBatchTokenPrices(contractAddresses, limit * 2); // Fetch up to 2x limit prices
+
+    // Step 6: Create token holdings with prices
+    const tokenHoldings: TokenHolding[] = [];
+
+    // Step 6a: Add native ETH balance first (if non-zero)
+    if (currentEthBalance > 0) {
+      const ethValueUsd = currentEthBalance * currentEthPrice;
+      console.log(`[fetchTokenHoldings] Adding ETH balance: ${currentEthBalance} ETH ($${ethValueUsd.toFixed(2)})`);
+
+      tokenHoldings.push({
+        contractAddress: '0x0000000000000000000000000000000000000000', // Null address for ETH
+        name: 'Ethereum',
+        symbol: 'ETH',
+        balance: '0', // Native balance, not a token balance
+        formattedBalance: currentEthBalance,
+        decimals: 18,
+        priceUsd: currentEthPrice,
+        valueUsd: ethValueUsd,
+      });
+    }
+
+    // Step 6b: Add ERC-20 tokens with their prices (only those we have)
+    for (const token of topTokensByBalance) {
+      const priceUsd = priceMap[token.contractAddress.toLowerCase()] || 0;
+      const valueUsd = token.formattedBalance * priceUsd;
+
+      const holding: TokenHolding = {
+        contractAddress: token.contractAddress,
+        name: token.metadata.name || 'Unknown Token',
+        symbol: token.metadata.symbol,
+        balance: token.balance,
+        formattedBalance: token.formattedBalance,
+        decimals: token.metadata.decimals,
+        priceUsd,
+        valueUsd,
+      };
+
+      tokenHoldings.push(holding);
+    }
+
+    // Step 6: Sort by USD value (highest first), then by balance for tokens with unknown prices
     const topHoldings = tokenHoldings
-      .sort((a, b) => b.valueUsd - a.valueUsd)
+      .sort((a, b) => {
+        // Primary sort: by USD value
+        if (b.valueUsd !== a.valueUsd) {
+          return b.valueUsd - a.valueUsd;
+        }
+        // Secondary sort: by token balance (for tokens with $0 value)
+        return b.formattedBalance - a.formattedBalance;
+      })
       .slice(0, limit);
 
     const elapsed = Date.now() - startTime;
@@ -478,7 +598,7 @@ export async function fetchWalletInsights(
     profitLoss,
     label,
   ] = await Promise.all([
-    fetchTokenHoldings(address, 5),
+    fetchTokenHoldings(address, 5, currentBalance, currentEthPrice),
     fetchProtocolInteractions(address, 100),
     Promise.resolve(calculateTransactionVelocity(txCount, walletAge)),
     estimateProfitLoss(firstTxDate, currentBalance, currentEthPrice),

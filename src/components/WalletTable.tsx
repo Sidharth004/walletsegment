@@ -14,20 +14,24 @@ import {
   TableHeader,
   TableRow,
 } from './ui/table';
-import { Download } from 'lucide-react';
+import { Download, Eye } from 'lucide-react';
 import { WalletAnalysis } from '@/types';
 import { truncateAddress, formatUSD, formatRelativeTime } from '@/lib/utils';
 import { COHORT_DEFINITIONS } from '@/lib/cohorts/definitions';
 
 interface WalletTableProps {
+  // Array of analyzed wallets to display
   results: WalletAnalysis[];
+
+  // Callback when user clicks "View Details" on a wallet
+  onViewDetails?: (address: string) => void;
 }
 
 /**
  * Wallet Table Component
  * Displays wallet analysis results with filtering and export
  */
-export function WalletTable({ results }: WalletTableProps) {
+export function WalletTable({ results, onViewDetails }: WalletTableProps) {
   const [selectedCohortId, setSelectedCohortId] = useState<string>('all');
 
   // Filter wallets by selected cohort
@@ -103,6 +107,7 @@ export function WalletTable({ results }: WalletTableProps) {
                 <TableHead>Cohorts</TableHead>
                 <TableHead>Tx Count</TableHead>
                 <TableHead>Last Activity</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -164,11 +169,22 @@ export function WalletTable({ results }: WalletTableProps) {
                         </span>
                       )}
                     </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onViewDetails?.(wallet.address)}
+                        className="hover:bg-muted"
+                        title="View wallet insights"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))
               ) : (
                 <TableRow>
-                  <TableCell colSpan={5} className="text-center py-8">
+                  <TableCell colSpan={6} className="text-center py-8">
                     <p className="text-muted-foreground">
                       No wallets match the selected filter
                     </p>

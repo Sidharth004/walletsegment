@@ -151,17 +151,27 @@ export interface FetchInsightsRequest {
 
   // Which insights to fetch (optional - fetch all if not specified)
   include?: Array<'tokens' | 'protocols' | 'velocity' | 'profitLoss' | 'label'>;
+
+  // Optional: Pre-fetched wallet data to avoid redundant API calls
+  txCount?: number;
+  walletAge?: number;
+  currentBalance?: number;
+  currentEthPrice?: number;
+  firstTxDate?: string | null;
 }
 
 /**
  * Response from insights fetching
  */
 export interface FetchInsightsResponse {
+  // Success status
+  success: boolean;
+
   // The insights data
   insights: WalletInsights | null;
 
   // Whether data was served from cache
-  cached: boolean;
+  cached?: boolean;
 
   // Any errors that occurred
   error?: string;
